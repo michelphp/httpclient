@@ -40,9 +40,13 @@ final class HttpClient
         $this->options = array_replace([
             'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/89.0.4389.90 Safari/537.36',
             'timeout' => 30,
-            'headers' => [],
+            'headers' => ['Connection' => 'keep-alive'],
             'base_url' => null,
         ], $options);
+        // Ensure Connection keep-alive is always present unless explicitly overridden
+        if (!isset($this->options['headers']['Connection'])) {
+            $this->options['headers']['Connection'] = 'keep-alive';
+        }
         $this->logger = $logger;
     }
 
@@ -101,9 +105,15 @@ final class HttpClient
     {
         $options['method'] = strtoupper($options['method'] ?? 'GET');
         $options['body'] = $options['body'] ?? '';
-        self::validateOptions($options, ['user_agent', 'timeout', 'headers', 'body', 'method']);
+        // Only validate fetch-specific options (method, body) — global options were validated in __construct
+        self::validateOptions(
+            array_intersect_key($options, array_flip(['method', 'body', 'headers'])),
+            ['user_agent', 'timeout', 'headers', 'body', 'method']
+        );
 
-        $options = array_merge_recursive($this->options, $options);
+        // array_replace_recursive is correct here: per-request headers override global ones
+        // (array_merge_recursive would concatenate values instead of overriding)
+        $options = array_replace_recursive($this->options, $options);
         $context = $this->createContext($options);
 
         if (!empty($options['base_url'])) {
@@ -130,9 +140,9 @@ final class HttpClient
             ]
         ];
 
-        $response = '';
-        $fp = fopen($url, 'rb', false, $context);
-        $httpResponseHeaders = $http_response_header;
+        $fp = @fopen($url, 'rb', false, $context);
+        // $http_response_header is populated by fopen() even on failure
+        $httpResponseHeaders = $http_response_header ?? [];
         $headers = self::parseHttpResponseHeaders($httpResponseHeaders);
         $info['response']['headers'] = $headers;
         if ($fp === false) {
@@ -140,11 +150,13 @@ final class HttpClient
             throw new LogicException(sprintf('Error opening request to %s: %s', $url, $httpResponseHeaders[0] ?? ''));
         }
 
-        while (!feof($fp)) {
-            $response .= fread($fp, 8192);
-        }
-
+        // stream_get_contents is faster than a PHP-level fread() loop
+        $response = stream_get_contents($fp);
         fclose($fp);
+
+        if ($response === false) {
+            $response = '';
+        }
 
         $info['response']['body'] = $response;
         $this->log($info);

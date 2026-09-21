@@ -27,7 +27,23 @@ $routes = [
                 'limit' => $limit
             ]);
             exit(0);
-        }
+        },
+        // Lightweight route for mass/benchmark GET tests
+        '/api/mass/get' => function () {
+            echo json_encode(['ok' => true, 'ts' => microtime(true)]);
+            exit(0);
+        },
+        // Returns a large (~1 MB) JSON body for throughput benchmarking
+        '/api/big' => function () {
+            echo json_encode(['data' => str_repeat('x', 1_000_000)]);
+            exit(0);
+        },
+        // Sleeps 3s to allow timeout testing
+        '/api/slow' => function () {
+            sleep(3);
+            echo json_encode(['ok' => true]);
+            exit(0);
+        },
     ],
     'POST' => [
         '/api/post/data' => function () {
@@ -60,7 +76,13 @@ $routes = [
             }
             echo json_encode($_POST);
             exit(0);
-        }
+        },
+        // Lightweight route for mass/benchmark POST tests
+        '/api/mass/post' => function () {
+            $input = json_decode(file_get_contents('php://input'), true) ?? [];
+            echo json_encode(['ok' => true, 'received' => count($input), 'ts' => microtime(true)]);
+            exit(0);
+        },
     ]
 ];
 if (array_key_exists($_SERVER['REQUEST_METHOD'], $routes)) {

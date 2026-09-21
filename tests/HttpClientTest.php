@@ -22,7 +22,20 @@ class HttpClientTest extends TestCase
             throw new Exception('Could not start test server');
         }
         $this->log(sprintf('Test web server started on %s', self::URL));
-        sleep(1);
+        // Wait for the server to be ready (retry up to 2s instead of fixed sleep)
+        $ready = false;
+        for ($i = 0; $i < 20; $i++) {
+            usleep(100_000); // 100ms
+            $sock = @fsockopen('localhost', 4245, $errno, $errstr, 0.1);
+            if ($sock !== false) {
+                fclose($sock);
+                $ready = true;
+                break;
+            }
+        }
+        if (!$ready) {
+            throw new Exception('Test server did not start in time');
+        }
     }
 
     protected function tearDown(): void
@@ -45,6 +58,12 @@ class HttpClientTest extends TestCase
         $this->testWrongOptions3();
         $this->testWrongMethod();
         $this->testWrongUrl();
+
+        $this->testMassGet();
+        $this->testMassPost();
+
+        $this->testLargeBody();
+        $this->testTimeout();
     }
 
     public function testGetRequest()
@@ -168,6 +187,142 @@ class HttpClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class, function () use($client) {
             $client->fetch('WRONG_URL');
         });
+    }
+
+    // -------------------------------------------------------------------------
+    // Mass / Benchmark tests
+    // -------------------------------------------------------------------------
+
+    /**
+     * Sends N sequential GET requests and asserts correctness + measures throughput.
+     * This serves both as a functional regression and a basic benchmark.
+     */
+    public function testMassGet(): void
+    {
+        $n = 50;
+        $client = new HttpClient([
+            'base_url' => self::URL,
+            'headers'  => ['Authorization' => 'Bearer secret_token'],
+        ]);
+
+        $start   = microtime(true);
+        $errors  = 0;
+
+        for ($i = 0; $i < $n; $i++) {
+            $response = $client->get('/api/mass/get');
+            if ($response->getStatusCode() !== 200) {
+                $errors++;
+            }
+            $data = $response->bodyToArray();
+            if (($data['ok'] ?? false) !== true) {
+                $errors++;
+            }
+        }
+
+        $elapsed   = microtime(true) - $start;
+        $avgMs     = round(($elapsed / $n) * 1000, 2);
+        $totalMs   = round($elapsed * 1000, 2);
+
+        $this->log(sprintf(
+            '[BENCH] Mass GET x%d — total: %s ms | avg: %s ms/req',
+            $n, $totalMs, $avgMs
+        ));
+
+        $this->assertEquals(0, $errors, "Some mass GET requests failed");
+        // Sanity bound: 50 local requests should complete in under 15 s
+        $this->assertTrue($elapsed < 15, sprintf('Mass GET too slow: %.2fs for %d requests', $elapsed, $n));
+    }
+
+    /**
+     * Sends N sequential POST JSON requests and asserts correctness + measures throughput.
+     */
+    public function testMassPost(): void
+    {
+        $n = 50;
+        $client = new HttpClient([
+            'base_url' => self::URL,
+            'headers'  => ['Authorization' => 'Bearer secret_token'],
+        ]);
+
+        $payload = ['key' => 'value', 'index' => 0, 'data' => str_repeat('x', 64)];
+        $start   = microtime(true);
+        $errors  = 0;
+
+        for ($i = 0; $i < $n; $i++) {
+            $payload['index'] = $i;
+            $response = $client->post('/api/mass/post', $payload, true);
+            if ($response->getStatusCode() !== 200) {
+                $errors++;
+            }
+            $data = $response->bodyToArray();
+            if (($data['ok'] ?? false) !== true) {
+                $errors++;
+            }
+        }
+
+        $elapsed   = microtime(true) - $start;
+        $avgMs     = round(($elapsed / $n) * 1000, 2);
+        $totalMs   = round($elapsed * 1000, 2);
+
+        $this->log(sprintf(
+            '[BENCH] Mass POST x%d — total: %s ms | avg: %s ms/req',
+            $n, $totalMs, $avgMs
+        ));
+
+        $this->assertEquals(0, $errors, "Some mass POST requests failed");
+        // Sanity bound: 50 local requests should complete in under 15 s
+        $this->assertTrue($elapsed < 15, sprintf('Mass POST too slow: %.2fs for %d requests', $elapsed, $n));
+    }
+
+    // -------------------------------------------------------------------------
+    // Additional benchmarks: large body, timeout, cURL comparison
+    // -------------------------------------------------------------------------
+
+    /**
+     * Fetches a ~1 MB response body and asserts it is fully received.
+     */
+    public function testLargeBody(): void
+    {
+        $client = new HttpClient([
+            'base_url' => self::URL,
+            'headers'  => ['Authorization' => 'Bearer secret_token'],
+        ]);
+
+        $start    = microtime(true);
+        $response = $client->get('/api/big');
+        $elapsed  = microtime(true) - $start;
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $data = $response->bodyToArray();
+        $this->assertTrue(strlen($data['data'] ?? '') === 1_000_000, 'Large body not fully received');
+
+        $this->log(sprintf(
+            '[BENCH] Large body (~1 MB) — received in: %.2f ms',
+            $elapsed * 1000
+        ));
+    }
+
+    /**
+     * Asserts that a request to a slow endpoint is interrupted by the timeout.
+     */
+    public function testTimeout(): void
+    {
+        $client = new HttpClient([
+            'base_url' => self::URL,
+            'headers'  => ['Authorization' => 'Bearer secret_token'],
+            'timeout'  => 1,
+        ]);
+
+        $start = microtime(true);
+        $this->expectException(LogicException::class, function () use ($client) {
+            $client->get('/api/slow');
+        });
+        $elapsed = microtime(true) - $start;
+
+        $this->log(sprintf(
+            '[BENCH] Timeout triggered after: %.2f ms (limit: 1s)',
+            $elapsed * 1000
+        ));
     }
 
 

@@ -1,6 +1,18 @@
 # PHP Http Client
 
-This PHP HTTP Client provides a minimalistic way to perform `GET` and `POST` HTTP requests with customizable headers. It allows you to handle JSON data, form-encoded requests, and more, without using cURL.
+A minimal PHP HTTP client — no cURL, no dependencies, no magic. Just PHP streams.
+
+
+## Philosophy
+
+This library is built around one principle: **do more with less**.
+
+- **No cURL** — uses PHP's native stream wrapper (`fopen`, `stream_context_create`, `stream_get_contents`).
+- **No dependencies** — zero `require` beyond PHP itself. Nothing in `vendor/` is needed at runtime.
+- **No abstraction layers** — one class, one file, straightforward to read and audit.
+- **KISS over features** — if a use case requires significant complexity, it is out of scope.
+
+The goal is a library you can drop into any PHP 7.4+ project, understand in five minutes, and trust.
 
 ## Installation
 
@@ -13,13 +25,13 @@ composer require michel/httpclient
 
 - PHP version 7.4 or higher
 
-## Features
+## What it does
 
-- Supports `GET` and `POST` requests.
-- Customize headers for each request.
-- Automatically handles JSON or form-encoded data.
-- Easily configurable base URL for all requests.
-- Includes error handling for invalid URLs and timeouts.
+- `GET` and `POST` requests (form-encoded or JSON body)
+- Per-request and global headers (e.g. `Authorization`)
+- Configurable base URL and timeout
+- `bodyToArray()` for JSON responses
+- Throws on invalid URLs, bad options, or exceeded timeout — no silent failures
 
 ## Usage
 
