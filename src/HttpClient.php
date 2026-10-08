@@ -40,12 +40,12 @@ final class HttpClient
         $this->options = array_replace([
             'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/89.0.4389.90 Safari/537.36',
             'timeout' => 30,
-            'headers' => ['Connection' => 'keep-alive'],
+            'headers' => [],
             'base_url' => null,
         ], $options);
-        // Ensure Connection keep-alive is always present unless explicitly overridden
+
         if (!isset($this->options['headers']['Connection'])) {
-            $this->options['headers']['Connection'] = 'keep-alive';
+            $this->options['headers']['Connection'] = 'close';
         }
         $this->logger = $logger;
     }
@@ -79,6 +79,26 @@ final class HttpClient
     public function post(string $url, array $data, bool $json = false, array $headers = []): Response
     {
         $options['method'] = 'POST';
+        $options['body'] = $data;
+        $options['headers'] = $headers;
+        if ($json) {
+            $options['headers']['Content-Type'] = 'application/json';
+        }
+        return $this->fetch($url, $options);
+    }
+
+    /**
+     * Perform a PUT request.
+     *
+     * @param string $url The URL to send the PUT request to.
+     * @param array $data An associative array of data to be sent in the request body.
+     * @param bool $json Whether to send the data as JSON.
+     * @param array $headers An associative array of HTTP headers to include in the request.
+     * @return Response The response object.
+     */
+    public function put(string $url, array $data, bool $json = false, array $headers = []): Response
+    {
+        $options['method'] = 'PUT';
         $options['body'] = $data;
         $options['headers'] = $headers;
         if ($json) {

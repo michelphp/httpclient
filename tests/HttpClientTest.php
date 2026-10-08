@@ -51,8 +51,12 @@ class HttpClientTest extends TestCase
         $this->testGetWithQueryRequest();
         $this->testPostJsonRequest();
         $this->testPostFormRequest();
-
         $this->testPostEmptyFormRequest();
+        $this->testPutJsonRequest();
+        $this->testPutFormRequest();
+        $this->testPutEmptyFormRequest();
+        $this->testHttpPutRequest();
+        $this->testHttpPutJsonRequest();
         $this->testWrongOptions();
         $this->testWrongOptions2();
         $this->testWrongOptions3();
@@ -78,6 +82,7 @@ class HttpClientTest extends TestCase
         )->get('/api/data');
         $this->assertEquals(200, $response->getStatusCode());
         $this->assertNotEmpty($response->getBody());
+        $this->log(sprintf('[HTTP] GET /api/data — status: %d | body: received', $response->getStatusCode()));
     }
 
     public function testGetWithQueryRequest()
@@ -95,7 +100,6 @@ class HttpClientTest extends TestCase
         $this->assertEquals(1, $data['page']);
         $this->assertEquals(10, $data['limit']);
 
-
         $response = $client->get('/api/search', [
             'name' => 'foo',
             'page' => 10,
@@ -109,6 +113,7 @@ class HttpClientTest extends TestCase
         $this->assertEquals('foo', $data['name']);
         $this->assertEquals(10, $data['page']);
         $this->assertEquals(100, $data['limit']);
+        $this->log(sprintf('[HTTP] GET /api/search — status: %d | query & pagination: verified', $response->getStatusCode()));
     }
 
     public function testPostJsonRequest()
@@ -127,6 +132,7 @@ class HttpClientTest extends TestCase
 
         $this->assertEquals(200, $response->getStatusCode());
         $this->assertEquals($dataToPost, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] POST /api/post/data (JSON) — status: %d | payload echoed', $response->getStatusCode()));
     }
 
     public function testPostFormRequest()
@@ -141,6 +147,7 @@ class HttpClientTest extends TestCase
 
         $this->assertEquals(200, $response->getStatusCode());
         $this->assertEquals($dataToPost, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] POST /api/post/data/form — status: %d | form data echoed', $response->getStatusCode()));
     }
 
     public function testPostEmptyFormRequest()
@@ -149,6 +156,78 @@ class HttpClientTest extends TestCase
         $response = $client->post(self::URL . '/api/post/data/form', []);
 
         $this->assertEquals(400, $response->getStatusCode());
+        $this->log(sprintf('[HTTP] POST /api/post/data/form (empty) — status: %d | rejected as expected', $response->getStatusCode()));
+    }
+
+    public function testPutJsonRequest()
+    {
+        $dataToPut = [
+            'title' => 'foo',
+            'body' => 'bar',
+            'userId' => 1
+        ];
+        $client = new HttpClient(['headers' => ['Authorization' => 'Bearer secret_token']]);
+        $response = $client->put(self::URL . '/api/put/data', [
+            'title' => 'foo',
+            'body' => 'bar',
+            'userId' => 1
+        ], true);
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals($dataToPut, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] PUT /api/put/data (JSON) — status: %d | payload echoed', $response->getStatusCode()));
+    }
+
+    public function testPutFormRequest()
+    {
+        $dataToPut = [
+            'title' => 'foo',
+            'body' => 'bar',
+            'userId' => 1
+        ];
+        $client = new HttpClient(['headers' => ['Authorization' => 'Bearer secret_token']]);
+        $response = $client->put(self::URL . '/api/put/data/form', $dataToPut);
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals($dataToPut, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] PUT /api/put/data/form — status: %d | form data echoed', $response->getStatusCode()));
+    }
+
+    public function testPutEmptyFormRequest()
+    {
+        $client = new HttpClient(['headers' => ['Authorization' => 'Bearer secret_token']]);
+        $response = $client->put(self::URL . '/api/put/data/form', []);
+
+        $this->assertEquals(400, $response->getStatusCode());
+        $this->log(sprintf('[HTTP] PUT /api/put/data/form (empty) — status: %d | rejected as expected', $response->getStatusCode()));
+    }
+
+    public function testHttpPutRequest()
+    {
+        $dataToPut = [
+            'title' => 'foo',
+            'body' => 'bar',
+            'userId' => 1
+        ];
+        $response = http_put(self::URL . '/api/put/data/form', $dataToPut, ['Authorization' => 'Bearer secret_token']);
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals($dataToPut, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] Helper http_put() — status: %d | form data echoed', $response->getStatusCode()));
+    }
+
+    public function testHttpPutJsonRequest()
+    {
+        $dataToPut = [
+            'title' => 'foo',
+            'body' => 'bar',
+            'userId' => 1
+        ];
+        $response = http_put_json(self::URL . '/api/put/data', $dataToPut, ['Authorization' => 'Bearer secret_token']);
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals($dataToPut, $response->bodyToArray());
+        $this->log(sprintf('[HTTP] Helper http_put_json() — status: %d | payload echoed', $response->getStatusCode()));
     }
 
     public function testWrongOptions()
@@ -156,6 +235,7 @@ class HttpClientTest extends TestCase
         $this->expectException(LogicException::class, function () {
             new HttpClient(['headers' => 'string']);
         });
+        $this->log('[HTTP] Option "headers" — LogicException | invalid type rejected');
     }
 
     public function testWrongOptions2()
@@ -163,6 +243,7 @@ class HttpClientTest extends TestCase
         $this->expectException(LogicException::class, function () {
             new HttpClient(['options_not_supported' => 'value']);
         });
+        $this->log('[HTTP] Option "options_not_supported" — LogicException | unsupported option rejected');
     }
 
     public function testWrongOptions3()
@@ -170,7 +251,7 @@ class HttpClientTest extends TestCase
         $this->expectException(LogicException::class, function () {
             new HttpClient(['timeout' => 'string']);
         });
-
+        $this->log('[HTTP] Option "timeout" — LogicException | invalid type rejected');
     }
 
     public function testWrongMethod()
@@ -179,6 +260,7 @@ class HttpClientTest extends TestCase
         $this->expectException(LogicException::class, function () use($client) {
             $client->fetch(self::URL . '/api/data', ['method' => 'WRONG']);
         });
+        $this->log('[HTTP] Method "WRONG" — LogicException | unsupported method rejected');
     }
 
     public function testWrongUrl()
@@ -187,6 +269,7 @@ class HttpClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class, function () use($client) {
             $client->fetch('WRONG_URL');
         });
+        $this->log('[HTTP] URL "WRONG_URL" — InvalidArgumentException | invalid URL rejected');
     }
 
     // -------------------------------------------------------------------------
@@ -200,6 +283,7 @@ class HttpClientTest extends TestCase
     public function testMassGet(): void
     {
         $n = 50;
+        $this->log(sprintf('Starting mass GET test (%d sequential requests to /api/mass/get)', $n));
         $client = new HttpClient([
             'base_url' => self::URL,
             'headers'  => ['Authorization' => 'Bearer secret_token'],
@@ -239,6 +323,7 @@ class HttpClientTest extends TestCase
     public function testMassPost(): void
     {
         $n = 50;
+        $this->log(sprintf('Starting mass POST test (%d sequential requests to /api/mass/post)', $n));
         $client = new HttpClient([
             'base_url' => self::URL,
             'headers'  => ['Authorization' => 'Bearer secret_token'],
@@ -283,6 +368,7 @@ class HttpClientTest extends TestCase
      */
     public function testLargeBody(): void
     {
+        $this->log('Fetching ~1 MB response from /api/big');
         $client = new HttpClient([
             'base_url' => self::URL,
             'headers'  => ['Authorization' => 'Bearer secret_token'],
@@ -307,6 +393,7 @@ class HttpClientTest extends TestCase
      */
     public function testTimeout(): void
     {
+        $this->log('Testing request timeout (timeout=1s) on slow endpoint /api/slow');
         $client = new HttpClient([
             'base_url' => self::URL,
             'headers'  => ['Authorization' => 'Bearer secret_token'],

@@ -27,7 +27,7 @@ composer require michel/httpclient
 
 ## What it does
 
-- `GET` and `POST` requests (form-encoded or JSON body)
+- `GET`, `POST`, and `PUT` requests (form-encoded or JSON body)
 - Per-request and global headers (e.g. `Authorization`)
 - Configurable base URL and timeout
 - `bodyToArray()` for JSON responses
@@ -79,6 +79,28 @@ $data = [
 $response = $client->post('/api/posts', $data, true); // `true` specifies JSON content type
 ```
 
+### PUT Request (Form-Encoded)
+
+```php
+$data = [
+    'username' => 'testuser',
+    'email' => 'user@example.com'
+];
+
+$response = $client->put('/api/user/1', $data);
+```
+
+### PUT Request (JSON)
+
+```php
+$data = [
+    'title' => 'Updated Title',
+    'content' => 'Updated content'
+];
+
+$response = $client->put('/api/posts/1', $data, true); // `true` specifies JSON content type
+```
+
 ### Custom Headers
 
 ```php
@@ -94,7 +116,7 @@ $response = $client->get('/api/protected');
 
 ## Helper Functions
 
-To make the HTTP client easier to use, we provide a set of helper functions that allow you to quickly send `GET` and `POST` requests without needing to manually instantiate the `HttpClient` class every time.
+To make the HTTP client easier to use, we provide a set of helper functions that allow you to quickly send `GET`, `POST`, and `PUT` requests without needing to manually instantiate the `HttpClient` class every time.
 
 ### Available Helper Functions
 
@@ -131,7 +153,28 @@ $response = http_post_json('http://example.com/api/create', [
 ]);
 ```
 
-#### 4. `http_get()`
+#### 4. `http_put()`
+
+Use this function to make a PUT request with form-encoded data.
+
+```php
+$response = http_put('http://example.com/api/users/1', [
+    'name' => 'John Doe'
+]);
+```
+
+#### 5. `http_put_json()`
+
+This function sends a PUT request with JSON-encoded data.
+
+```php
+$response = http_put_json('http://example.com/api/users/1', [
+    'name' => 'John Doe',
+    'email' => 'john@example.com'
+]);
+```
+
+#### 6. `http_get()`
 
 Make a GET request using this function. You can include query parameters and headers as needed.
 

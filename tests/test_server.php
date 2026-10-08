@@ -83,6 +83,40 @@ $routes = [
             echo json_encode(['ok' => true, 'received' => count($input), 'ts' => microtime(true)]);
             exit(0);
         },
+    ],
+    'PUT' => [
+        '/api/put/data' => function () {
+            if ('application/json' !== ($_SERVER['CONTENT_TYPE'] ?? '')) {
+                http_response_code(400);
+                echo json_encode(['error' => 'Invalid content type']);
+                exit(0);
+            }
+
+            $input = json_decode(file_get_contents('php://input'), true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                http_response_code(400);
+                echo json_encode(['error' => 'Invalid JSON']);
+                exit(0);
+            }
+
+            echo json_encode($input);
+            exit(0);
+        },
+        '/api/put/data/form' => function () {
+            if ('application/x-www-form-urlencoded' !== ($_SERVER['CONTENT_TYPE'] ?? '')) {
+                http_response_code(400);
+                echo json_encode(['error' => 'Invalid content type']);
+                exit(0);
+            }
+            parse_str(file_get_contents('php://input'), $data);
+            if (empty($data)) {
+                http_response_code(400);
+                echo json_encode(['error' => 'No data provided']);
+                exit(0);
+            }
+            echo json_encode($data);
+            exit(0);
+        },
     ]
 ];
 if (array_key_exists($_SERVER['REQUEST_METHOD'], $routes)) {

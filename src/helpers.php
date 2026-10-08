@@ -47,6 +47,36 @@ if (!function_exists('http_post_json')) {
     }
 }
 
+if (!function_exists('http_put')) {
+    /**
+     * Makes a PUT request using the HttpClient
+     *
+     * @param string $url The URL to which the request is sent
+     * @param array $data The data to be sent in the request
+     * @param array $headers The headers to be sent with the request
+     * @return Response The response from the PUT request
+     */
+    function http_put(string $url, array $data = [], array $headers = []): Response
+    {
+        return http_client()->put($url, $data, false, $headers);
+    }
+}
+
+if (!function_exists('http_put_json')) {
+    /**
+     * Makes a PUT request with JSON data using the HttpClient
+     *
+     * @param string $url The URL to which the request is sent
+     * @param array $data The JSON data to be sent in the request
+     * @param array $headers The headers to be sent with the request
+     * @return Response The response from the PUT request
+     */
+    function http_put_json(string $url, array $data = [], array $headers = []): Response
+    {
+        return http_client()->put($url, $data, true, $headers);
+    }
+}
+
 if (!function_exists('http_get')) {
     /**
      * Makes a GET request using the HttpClient
