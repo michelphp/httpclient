@@ -11,7 +11,7 @@ if (!function_exists('http_client')) {
      * @param array $options The options to configure the HttpClient
      * @return HttpClient The newly created HttpClient instance
      */
-    function http_client(array $options = [], callable $logger = null): HttpClient
+    function http_client(array $options = [], ?callable $logger = null): HttpClient
     {
         return new HttpClient($options, $logger);
     }

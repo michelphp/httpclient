@@ -67,6 +67,12 @@ class HttpClientTest extends TestCase
         $this->testMassPost();
 
         $this->testLargeBody();
+        $this->testDownload();
+        $this->testDownloadNotFound();
+        $this->testUpload();
+        $this->testUploadErrors();
+        $this->testTruncatedResponse();
+        $this->testRedirectHeaders();
         $this->testTimeout();
     }
 
@@ -386,6 +392,101 @@ class HttpClientTest extends TestCase
             '[BENCH] Large body (~1 MB) — received in: %.2f ms',
             $elapsed * 1000
         ));
+    }
+
+    public function testDownload(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'dl');
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token']]);
+
+        $before = memory_get_peak_usage();
+        $response = $client->download('/api/file', $file);
+        $used = memory_get_peak_usage() - $before;
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals('', $response->getBody());
+        $this->assertEquals(20 * 1024 * 1024, filesize($file));
+        $this->assertEquals('ABT', file_get_contents($file, false, null, 0, 1)
+            . file_get_contents($file, false, null, 1024 * 1024, 1)
+            . file_get_contents($file, false, null, 20 * 1024 * 1024 - 1, 1));
+        $this->assertTrue($used < 2 * 1024 * 1024, sprintf('Download used %d bytes of memory', $used));
+        $this->assertEquals([], glob($file . '.*'));
+        unlink($file);
+        $this->log(sprintf('[HTTP] Download 20 MB — memory: %d KB', $used / 1024));
+    }
+
+    public function testDownloadNotFound(): void
+    {
+        $file = sys_get_temp_dir() . '/dl_' . uniqid();
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token']]);
+        $response = $client->download('/api/unknown', $file);
+
+        $this->assertEquals(404, $response->getStatusCode());
+        $this->assertEquals('Not found', $response->bodyToArray()['error']);
+        $this->assertEquals([], glob($file . '*'));
+        $this->log('[HTTP] Download 404 — no file written');
+    }
+
+    public function testUpload(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'ul');
+        for ($i = 0; $i < 5; $i++) {
+            file_put_contents($file, random_bytes(1024 * 1024), FILE_APPEND);
+        }
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token']]);
+
+        $before = memory_get_peak_usage();
+        $response = $client->upload('/api/upload?after=42', $file, ['Content-Type' => 'application/gzip']);
+        $used = memory_get_peak_usage() - $before;
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals(
+            ['hash' => hash_file('sha256', $file), 'type' => 'application/gzip', 'query' => ['after' => '42']],
+            $response->bodyToArray()
+        );
+        $this->assertTrue($used < 1024 * 1024, sprintf('Upload used %d bytes of memory', $used));
+        unlink($file);
+        $this->log(sprintf('[HTTP] Upload 5 MB — memory: %d KB', $used / 1024));
+    }
+
+    public function testUploadErrors(): void
+    {
+        $client = new HttpClient(['base_url' => self::URL]);
+        $this->assertEquals(401, $client->upload('/api/upload', __FILE__)->getStatusCode());
+        $this->expectException(\RuntimeException::class, function () use ($client) {
+            $client->upload('/api/upload', '/unknown/file');
+        });
+        $this->expectException(LogicException::class, function () {
+            (new HttpClient(['timeout' => 1]))->upload('http://127.0.0.1:1/api/upload', __FILE__);
+        });
+        $this->log('[HTTP] Upload errors — 401 returned | missing file and unreachable server rejected');
+    }
+
+    public function testTruncatedResponse(): void
+    {
+        $file = sys_get_temp_dir() . '/dl_' . uniqid();
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token'], 'timeout' => 1]);
+        foreach (['/api/cut', '/api/stall'] as $url) {
+            $this->expectException(LogicException::class, function () use ($client, $url) {
+                $client->get($url);
+            });
+            $this->expectException(LogicException::class, function () use ($client, $url, $file) {
+                $client->download($url, $file);
+            });
+        }
+        $this->assertEquals([], glob($file . '*'));
+        $this->log('[HTTP] Truncated responses — LogicException | no file written');
+    }
+
+    public function testRedirectHeaders(): void
+    {
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token']]);
+        $response = $client->get('/api/redirect');
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertEquals('GET request received', $response->bodyToArray()['message']);
+        $this->assertFalse(array_key_exists('X-From-Redirect', $response->getHeaders()));
+        $this->log('[HTTP] Redirect — only the final headers are kept');
     }
 
     /**

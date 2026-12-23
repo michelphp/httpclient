@@ -38,6 +38,34 @@ $routes = [
             echo json_encode(['data' => str_repeat('x', 1_000_000)]);
             exit(0);
         },
+        // 20 MB file
+        '/api/file' => function () {
+            header('Content-Type: application/octet-stream');
+            header('Content-Length: ' . 20 * 1024 * 1024);
+            for ($i = 0; $i < 20; $i++) {
+                echo str_repeat(chr(65 + $i), 1024 * 1024);
+            }
+            exit(0);
+        },
+        // Announces more bytes than it sends
+        '/api/cut' => function () {
+            header('Content-Length: 1000');
+            echo 'partial';
+            exit(0);
+        },
+        // Stops sending in the middle of the body
+        '/api/stall' => function () {
+            echo 'partial';
+            flush();
+            sleep(3);
+            exit(0);
+        },
+        '/api/redirect' => function () {
+            header('X-From-Redirect: 1');
+            header('Location: /api/data', true, 302);
+            echo 'redirecting to another page';
+            exit(0);
+        },
         // Sleeps 3s to allow timeout testing
         '/api/slow' => function () {
             sleep(3);
@@ -75,6 +103,14 @@ $routes = [
                 exit(0);
             }
             echo json_encode($_POST);
+            exit(0);
+        },
+        '/api/upload' => function () {
+            echo json_encode([
+                'hash' => hash_file('sha256', 'php://input'),
+                'type' => $_SERVER['CONTENT_TYPE'] ?? '',
+                'query' => $_GET,
+            ]);
             exit(0);
         },
         // Lightweight route for mass/benchmark POST tests

@@ -123,6 +123,145 @@ final class HttpClient
      */
     public function fetch(string $url, array $options = []): Response
     {
+        [$fp, $headers, $info] = $this->open($url, $options);
+
+        // stream_get_contents is faster than a PHP-level fread() loop
+        $response = (string)stream_get_contents($fp);
+        $complete = $info['request']['method'] === 'HEAD' || self::isComplete($fp, strlen($response), $headers);
+        fclose($fp);
+
+        $info['response']['body'] = $response;
+        $this->log($info);
+        if (!$complete) {
+            throw new LogicException(sprintf('Incomplete response from %s', $info['url']));
+        }
+
+        return new Response($response, $headers['status_code'], $headers);
+    }
+
+    /**
+     * Download a file without loading it into memory.
+     *
+     * The file only appears once it is complete. When the status is not 200, no file
+     * is written and the returned response contains the body, as with get().
+     *
+     * @param string $url The URL to download.
+     * @param string $file The path of the file to write. It is replaced if it exists.
+     * @param array $headers An associative array of HTTP headers to include in the request.
+     * @return Response The response object. Its body is empty when the file has been written.
+     */
+    public function download(string $url, string $file, array $headers = []): Response
+    {
+        if (!is_writable(dirname($file))) {
+            throw new \RuntimeException(sprintf('Cannot write %s', $file));
+        }
+
+        [$fp, $headers, $info] = $this->open($url, ['headers' => $headers]);
+
+        $tmp = $file . '.tmp';
+        $size = (int)file_put_contents($tmp, $fp);
+        $complete = self::isComplete($fp, $size, $headers);
+        fclose($fp);
+
+        $this->log($info);
+        if (!$complete) {
+            unlink($tmp);
+            throw new LogicException(sprintf('Incomplete response from %s', $info['url']));
+        }
+
+        if ($headers['status_code'] !== HttpStatusCode::OK) {
+            $body = file_get_contents($tmp);
+            unlink($tmp);
+            return new Response($body, $headers['status_code'], $headers);
+        }
+
+        rename($tmp, $file);
+        return new Response('', $headers['status_code'], $headers);
+    }
+
+    /**
+     * Upload a file with a POST request, without loading it into memory.
+     *
+     * fopen() needs the whole body as a string, so the request is written on a socket.
+     * Redirects and proxies are not supported.
+     *
+     * @param string $url The URL to send the file to.
+     * @param string $file The path of the file to send.
+     * @param array $headers An associative array of HTTP headers to include in the request.
+     * @return Response The response object.
+     */
+    public function upload(string $url, string $file, array $headers = []): Response
+    {
+        $body = @fopen($file, 'rb');
+        if ($body === false) {
+            throw new \RuntimeException(sprintf('Cannot read %s', $file));
+        }
+
+        $url = $this->buildUrl($url);
+        $parts = parse_url($url);
+        $https = $parts['scheme'] === 'https';
+        $port = $parts['port'] ?? ($https ? 443 : 80);
+        $path = $parts['path'] ?? '/';
+        if (isset($parts['query'])) {
+            $path .= '?' . $parts['query'];
+        }
+
+        $headers = array_replace($this->options['headers'], $headers, [
+            'Host' => $parts['host'] . ':' . $port,
+            'User-Agent' => $this->options['user_agent'],
+            'Content-Length' => filesize($file),
+            'Connection' => 'close',
+        ]);
+
+        $address = ($https ? 'ssl' : 'tcp') . '://' . $parts['host'] . ':' . $port;
+        $fp = @stream_socket_client($address, $code, $error, $this->options['timeout']);
+        if ($fp === false) {
+            throw new LogicException(sprintf('Error opening request to %s: %s', $url, $error));
+        }
+        stream_set_timeout($fp, $this->options['timeout']);
+
+        // HTTP/1.0: the server answers in one piece, then closes the connection
+        fwrite($fp, "POST $path HTTP/1.0\r\n" . self::formatHttpRequestHeaders($headers) . "\r\n");
+        @stream_copy_to_stream($body, $fp);
+        fclose($body);
+
+        [$head, $response] = explode("\r\n\r\n", stream_get_contents($fp), 2) + ['', ''];
+        $responseHeaders = self::parseHttpResponseHeaders(array_filter(explode("\r\n", $head)));
+        $complete = $head !== '' && self::isComplete($fp, strlen($response), $responseHeaders);
+        fclose($fp);
+
+        $this->log([
+            'url' => $url,
+            'request' => ['user_agent' => $this->options['user_agent'], 'method' => 'POST', 'headers' => $headers, 'body' => ''],
+            'response' => ['body' => $response, 'headers' => $responseHeaders],
+        ]);
+        if (!$complete) {
+            throw new LogicException(sprintf('Incomplete response from %s', $url));
+        }
+
+        return new Response($response, $responseHeaders['status_code'], $responseHeaders);
+    }
+
+    private function buildUrl(string $url): string
+    {
+        if (!empty($this->options['base_url'])) {
+            $url = rtrim($this->options['base_url'], '/') . '/' . ltrim($url, '/');
+        }
+
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            throw new InvalidArgumentException(sprintf('Invalid URL: %s', $url));
+        }
+
+        return $url;
+    }
+
+    /**
+     * Send the request and read the response headers.
+     *
+     * @return array{0: resource, 1: array, 2: array} The body stream, the response headers, the log info.
+     */
+    private function open(string $url, array $options): array
+    {
         $options['method'] = strtoupper($options['method'] ?? 'GET');
         $options['body'] = $options['body'] ?? '';
         // Only validate fetch-specific options (method, body) — global options were validated in __construct
@@ -136,15 +275,7 @@ final class HttpClient
         $options = array_replace_recursive($this->options, $options);
         $context = $this->createContext($options);
 
-        if (!empty($options['base_url'])) {
-            $baseUrl = rtrim($options['base_url'], '/') . '/';
-            $url = ltrim($url, '/');
-            $url = $baseUrl . $url;
-        }
-
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
-            throw new InvalidArgumentException(sprintf('Invalid URL: %s', $url));
-        }
+        $url = $this->buildUrl($url);
 
         $info = [
             'url' => $url,
@@ -170,18 +301,22 @@ final class HttpClient
             throw new LogicException(sprintf('Error opening request to %s: %s', $url, $httpResponseHeaders[0] ?? ''));
         }
 
-        // stream_get_contents is faster than a PHP-level fread() loop
-        $response = stream_get_contents($fp);
-        fclose($fp);
+        return [$fp, $headers, $info];
+    }
 
-        if ($response === false) {
-            $response = '';
+    /**
+     * A body is complete when it did not time out and has the announced size.
+     *
+     * @param resource $fp
+     */
+    private static function isComplete($fp, int $size, array $headers): bool
+    {
+        if (stream_get_meta_data($fp)['timed_out']) {
+            return false;
         }
 
-        $info['response']['body'] = $response;
-        $this->log($info);
-
-        return new Response($response, $headers['status_code'], $headers);
+        $headers = array_change_key_case($headers);
+        return (int)($headers['content-length'] ?? $size) === $size;
     }
 
     /**
@@ -267,10 +402,8 @@ final class HttpClient
                 $value = trim($headerParts[1]);
                 $headers[$key] = $value;
             } else {
-                if (preg_match('{HTTP/\S*\s(\d{3})}', $header, $match)) {
-                    $httpCode = (int)$match[1];
-                    $headers['status_code'] = $httpCode;
-                }
+                // Status line: a redirect sends several, only the last response counts
+                $headers = ['status_code' => (int)explode(' ', $header)[1]];
             }
         }
 

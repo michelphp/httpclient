@@ -31,7 +31,8 @@ composer require michel/httpclient
 - Per-request and global headers (e.g. `Authorization`)
 - Configurable base URL and timeout
 - `bodyToArray()` for JSON responses
-- Throws on invalid URLs, bad options, or exceeded timeout — no silent failures
+- `download()` and `upload()` for large files, without loading them into memory
+- Throws on invalid URLs, bad options, or exceeded timeout, or truncated responses — no silent failures
 
 ## Usage
 
@@ -99,6 +100,28 @@ $data = [
 ];
 
 $response = $client->put('/api/posts/1', $data, true); // `true` specifies JSON content type
+```
+
+### Download a File
+
+The response is written straight to disk, so memory usage does not depend on the file size.
+
+```php
+$response = $client->download('/files/export.gz', '/tmp/export.gz');
+
+if ($response->getStatusCode() === 200) {
+    // /tmp/export.gz is complete
+}
+```
+
+The file only appears once it is complete. When the status is not 200, no file is written and `getBody()` returns the error body.
+
+### Upload a File
+
+The file is sent as the body of a `POST` request, block by block. Redirects and proxies are not supported.
+
+```php
+$response = $client->upload('/files', '/tmp/export.gz', ['Content-Type' => 'application/gzip']);
 ```
 
 ### Custom Headers
