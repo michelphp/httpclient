@@ -19,6 +19,7 @@ final class HttpClient
      * - int timeout The timeout value in seconds for the request.
      * - array headers An associative array of HTTP headers to include in the request.
      * - string base_url The base URL to prepend to relative URLs in the request.
+     * - int max_redirects The number of redirects to follow (20 by default). 0 = none: the 3xx response is returned.
      */
     private array $options;
 
@@ -33,15 +34,17 @@ final class HttpClient
      *                      - int timeout The timeout value in seconds for the request.
      *                      - array headers An associative array of HTTP headers to include in the request.
      *                      - string base_url The base URL to prepend to relative URLs in the request.
+     *                      - int max_redirects The number of redirects to follow (20 by default). 0 = none: the 3xx response is returned.
      */
     public function __construct(array $options = [], ?callable $logger = null)
     {
-        self::validateOptions($options, ['user_agent', 'timeout', 'headers', 'base_url']);
+        self::validateOptions($options, ['user_agent', 'timeout', 'headers', 'base_url', 'max_redirects']);
         $this->options = array_replace([
             'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/89.0.4389.90 Safari/537.36',
             'timeout' => 30,
             'headers' => [],
             'base_url' => null,
+            'max_redirects' => 20,
         ], $options);
 
         if (!isset($this->options['headers']['Connection'])) {
@@ -117,6 +120,7 @@ final class HttpClient
      *                      - int timeout The timeout value in seconds for the request.
      *                      - array headers An associative array of HTTP headers to include in the request.
      *                      - string base_url The base URL to prepend to relative URLs in the request.
+     *                      - int max_redirects The number of redirects to follow. 0 = none: the 3xx response is returned.
      *                      - string body The body of the request.
      *                      - string method The HTTP method to use for the request.
      * @return Response The response object.
@@ -339,7 +343,11 @@ final class HttpClient
                 'content' => $body,
                 'user_agent' => $options['user_agent'],
                 'ignore_errors' => true,
-                'timeout' => $options['timeout']
+                'timeout' => $options['timeout'],
+                // Custom headers (API keys...) are sent again to the target of a redirect, even on another host
+                'follow_location' => $options['max_redirects'] > 0 ? 1 : 0,
+                // PHP counts the first request: 1 would follow nothing
+                'max_redirects' => $options['max_redirects'] + 1,
             ]
         ];
 
@@ -441,6 +449,11 @@ final class HttpClient
                 case 'timeout':
                     if (!is_int($value)) {
                         throw new LogicException('Timeout must be an integer');
+                    }
+                    break;
+                case 'max_redirects':
+                    if (!is_int($value) || $value < 0) {
+                        throw new LogicException('Max redirects must be a positive integer or 0');
                     }
                     break;
                 case 'method':

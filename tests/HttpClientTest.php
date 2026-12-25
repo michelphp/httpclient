@@ -73,6 +73,8 @@ class HttpClientTest extends TestCase
         $this->testUploadErrors();
         $this->testTruncatedResponse();
         $this->testRedirectHeaders();
+        $this->testNoRedirect();
+        $this->testRedirectLimit();
         $this->testTimeout();
     }
 
@@ -487,6 +489,46 @@ class HttpClientTest extends TestCase
         $this->assertEquals('GET request received', $response->bodyToArray()['message']);
         $this->assertFalse(array_key_exists('X-From-Redirect', $response->getHeaders()));
         $this->log('[HTTP] Redirect — only the final headers are kept');
+    }
+
+    public function testNoRedirect(): void
+    {
+        $file = sys_get_temp_dir() . '/dl_' . uniqid();
+        $client = new HttpClient(['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token'], 'max_redirects' => 0]);
+        $responses = [
+            $client->get('/api/redirect'),
+            $client->post('/api/redirect', ['key' => 'value'], true),
+            $client->download('/api/redirect', $file),
+        ];
+
+        foreach ($responses as $response) {
+            $this->assertEquals(302, $response->getStatusCode());
+            $this->assertEquals('/api/data', $response->getHeaders()['Location']);
+            $this->assertEquals('redirecting to another page', $response->getBody());
+        }
+        $this->assertEquals([], glob($file . '*'));
+        $this->assertEquals(200, $client->get('/api/data')->getStatusCode());
+        $this->log('[HTTP] max_redirects 0 — the 302 is returned, nothing is followed');
+    }
+
+    public function testRedirectLimit(): void
+    {
+        $options = ['base_url' => self::URL, 'headers' => ['Authorization' => 'Bearer secret_token']];
+        // /api/redirect/twice -> /api/redirect -> /api/data
+        $this->assertEquals(200, (new HttpClient($options))->get('/api/redirect/twice')->getStatusCode());
+        $this->assertEquals(200, (new HttpClient($options + ['max_redirects' => 2]))->get('/api/redirect/twice')->getStatusCode());
+        $this->assertEquals(200, (new HttpClient($options + ['max_redirects' => 1]))->get('/api/redirect')->getStatusCode());
+        // Beyond the limit: the last redirect is returned
+        $response = (new HttpClient($options + ['max_redirects' => 1]))->get('/api/redirect/twice');
+        $this->assertEquals(302, $response->getStatusCode());
+        $this->assertEquals('/api/data', $response->getHeaders()['Location']);
+
+        foreach ([-1, '0', null] as $value) {
+            $this->expectException(LogicException::class, function () use ($value) {
+                new HttpClient(['max_redirects' => $value]);
+            });
+        }
+        $this->log('[HTTP] max_redirects — limit respected | invalid values rejected');
     }
 
     /**

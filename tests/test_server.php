@@ -66,6 +66,10 @@ $routes = [
             echo 'redirecting to another page';
             exit(0);
         },
+        '/api/redirect/twice' => function () {
+            header('Location: /api/redirect', true, 302);
+            exit(0);
+        },
         // Sleeps 3s to allow timeout testing
         '/api/slow' => function () {
             sleep(3);
@@ -74,6 +78,11 @@ $routes = [
         },
     ],
     'POST' => [
+        '/api/redirect' => function () {
+            header('Location: /api/data', true, 302);
+            echo 'redirecting to another page';
+            exit(0);
+        },
         '/api/post/data' => function () {
             if ('application/json' !== $_SERVER['CONTENT_TYPE']) {
                 http_response_code(400);

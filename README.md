@@ -124,6 +124,18 @@ The file is sent as the body of a `POST` request, block by block. Redirects and 
 $response = $client->upload('/files', '/tmp/export.gz', ['Content-Type' => 'application/gzip']);
 ```
 
+### Redirects
+
+Up to 20 redirects are followed by default; beyond the limit, the last 3xx response is returned. The headers, including an API key, are sent again to the target, even on another host. With `0`, nothing is followed and the 3xx response is returned:
+
+```php
+$client = new HttpClient([
+    'base_url' => 'https://example.com',
+    'headers' => ['X-API-Key' => 'your_key'],
+    'max_redirects' => 0
+]);
+```
+
 ### Custom Headers
 
 ```php
